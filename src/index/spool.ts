@@ -1,4 +1,8 @@
 import { asList,asName,checksum,compare,Cursor,digest,expect,IndexError,Sink } from './fields.js';
+import {
+  isPagedReelSpec, looksPaged, packPagedReel, pageEvidence, salvagePagedReel, unpackPagedReel,
+  type PageEvidence,
+} from './paged.js';
 import { MAX_REEL_BYTES, packReel, type Reel, unpackReel } from './reel.js';
 
 export const MAX_ENTRIES = 96;
@@ -20,7 +24,16 @@ interface Location {
 }
 
 export type Entry = Location & (
-  { health: 'good'; reel: Reel } |
+  { health: 'good'; reel: Reel; pages?: PageEvidence[] } |
+  {
+    health: 'partial';
+    reason: string;
+    code: string;
+    offset: number;
+    header: ReturnType<typeof salvagePagedReel>['header'];
+    pages: PageEvidence[];
+    faults: ReturnType<typeof salvagePagedReel>['faults'];
+  } |
   { health: 'broken'; reason: string; code: string; offset: number }
 );
 
@@ -38,7 +51,8 @@ export function packSpool(input: unknown): Buffer {
     'field', 'unexpected spool specification field');
   const depot = asName(spec.depot, 'depot');
   const lot = asName(spec.lot, 'lot');
-  const reels = asList(spec.reels, MAX_ENTRIES, packReel, 'index reels');
+  const reels = asList(spec.reels, MAX_ENTRIES, (item) =>
+    isPagedReelSpec(item) ? packPagedReel(item) : packReel(item), 'index reels');
   const table = new Sink(MAX_ENTRIES * directoryLength);
   let at = 0;
   for (const reel of reels) {
@@ -92,8 +106,26 @@ export function scanSpool(raw: Buffer): Spool {
     const start = beginning + item.start;
     const sum = checksum(bytes);
     const header = { position: item.ordinal, start, size: item.length, fingerprint: sum.toString('hex') };
+    if (!item.checksum.equals(sum)) {
+      if (looksPaged(bytes)) {
+        try {
+          const salvage = salvagePagedReel(bytes, start, start);
+          return { ...header, health: 'partial', reason: 'reel checksum is invalid', code: 'integrity', offset: start,
+            header: salvage.header, pages: salvage.pages, faults: salvage.faults };
+        } catch (error) {
+          if (!(error instanceof IndexError)) {
+            throw error;
+          }
+          return { ...header, health: 'broken', reason: error.message, code: error.code, offset: Math.max(start, error.offset) };
+        }
+      }
+      return { ...header, health: 'broken', reason: 'reel checksum is invalid', code: 'integrity', offset: start };
+    }
     try {
-      expect(item.checksum.equals(sum), 'integrity', 'reel checksum is invalid', start);
+      if (looksPaged(bytes)) {
+        const reel = unpackPagedReel(bytes, start);
+        return { ...header, health: 'good', reel, pages: pageEvidence(bytes, start) };
+      }
       return { ...header, health: 'good', reel: unpackReel(bytes, start) };
     } catch (error) {
       if (!(error instanceof IndexError)) {

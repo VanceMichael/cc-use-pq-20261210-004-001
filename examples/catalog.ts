@@ -39,6 +39,33 @@ export function withBadSecond(): Buffer {
   return bytes;
 }
 
+/** A paged reel: three independently checksummed locator pages. */
+export const pagedFirst = {
+  edition:order.edition,copy:'paged-a',ordinal:1,kind:'projection' as const,format:order.format,rate:order.rate,
+  first:0,count:600,bytes:4800,
+  pages:[
+    {ordinal:1,first:0,last:200,baseOffset:0,
+      anchors:[{frame:0,offset:0,signal:38},{frame:100,offset:800,signal:39}]},
+    {ordinal:2,first:200,last:400,baseOffset:1600,
+      anchors:[{frame:200,offset:1600,signal:42},{frame:300,offset:2400,signal:45}]},
+    {ordinal:3,first:400,last:600,baseOffset:3200,
+      anchors:[{frame:400,offset:3200,signal:47},{frame:500,offset:4000,signal:48}]},
+  ],
+};
+
+export const pagedSpool = () => packSpool({depot:'east',lot:'paged',reels:[pagedFirst,second]});
+
+export function withDamagedMiddlePage(): Buffer {
+  const bytes=pagedSpool();
+  const entry=scanSpool(bytes).entries[0]!;
+  // Flip one byte inside the second locator page payload, leaving its neighbours intact.
+  if (entry.health!=='good' || !entry.pages) {
+    throw new Error('fixture needs a healthy paged reel');
+  }
+  bytes[entry.pages[1]!.start+2]! ^= 1;
+  return bytes;
+}
+
 export function observations(): Mark[] {
   return [
     {kind:'cue',frame:0,minute:310,signal:38},

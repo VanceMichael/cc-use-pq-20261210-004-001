@@ -1,10 +1,11 @@
 import { pathToFileURL } from 'node:url';
-import { asInteger,expect,IndexError,MAX_FRAME } from './index/fields.js';
+import { asInteger,digest,expect,IndexError,MAX_FRAME } from './index/fields.js';
 import { MAX_SPOOL,packSpool,scanSpool } from './index/spool.js';
 import { roomOf,screeningOf } from './venue/contract.js';
 import { RECEIPT_LIMIT,SPOOL_LIMIT } from './screening/intake.js';
 import { auditRun } from './screening/audit.js';
 import { inspectionRange, inspectTransitions } from './screening/coverage.js';
+import { fragmentReport, packReviewSheet, verifyReviewSheet } from './screening/fragments.js';
 import { MAX_MARK_FILE, packMarks } from './index/marks.js';
 import { locateFrame,prepareScreening } from './screening/plan.js';
 import { briefOpening,checkRehearsal,compareRooms } from './screening/rehearsal.js';
@@ -25,6 +26,9 @@ const commands = [
   'range BOOK FIRST LAST SEEK_LIMIT',
   'changes BOOK CONTEXT_FRAMES',
   'load-list ORDER ROOM MINUTE SPOOL…',
+  'fragments SPOOL',
+  'review SPOOL OUTPUT',
+  'review-verify SHEET SPOOL…',
 ];
 
 function integer(raw: string | undefined, max: number, label: string): number {
@@ -88,6 +92,21 @@ export async function execute(command: string | undefined, args: string[]): Prom
   if (command === 'scan') {
     count(args,1);
     return scanSpool(await fileBytes(args[0]!,MAX_SPOOL));
+  }
+  if (command === 'fragments') {
+    count(args,1);
+    return fragmentReport(await fileBytes(args[0]!,MAX_SPOOL));
+  }
+  if (command === 'review') {
+    count(args,2);
+    const sheet=packReviewSheet(await fileBytes(args[0]!,MAX_SPOOL));
+    await safeWrite(args[1]!,sheet);
+    return { bytes:sheet.length, sheet:digest(sheet) };
+  }
+  if (command === 'review-verify') {
+    expect(args.length>=2,'input','wrong number of arguments');
+    const sheet=await fileBytes(args[0]!,256*1024);
+    return verifyReviewSheet(sheet,await spools(args.slice(1)));
   }
   if (command === 'verify' || command === 'seek') {
     count(args,command === 'seek' ? 2 : 1);

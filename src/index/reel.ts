@@ -39,12 +39,7 @@ export function rateOf(value: unknown): Rate {
   return value as Rate;
 }
 
-function kindOf(value: unknown): ReelKind {
-  expect(REEL_KINDS.includes(value as ReelKind), 'field', 'unknown reel source');
-  return value as ReelKind;
-}
-
-function anchorOf(value: unknown): Anchor {
+export function anchorOf(value: unknown): Anchor {
   const a = asObject(value, ['frame','offset','signal'], 'frame locator');
   return {
     frame: asInteger(a.frame, 0, MAX_FRAME - 1, 'frame'),
@@ -53,7 +48,12 @@ function anchorOf(value: unknown): Anchor {
   };
 }
 
-function validateAnchors(reel: Reel): void {
+export function kindOf(value: unknown): ReelKind {
+  expect(REEL_KINDS.includes(value as ReelKind), 'field', 'unknown reel source');
+  return value as ReelKind;
+}
+
+export function validateAnchors(reel: Reel): void {
   const first = reel.anchors[0]!;
   expect(first.frame === reel.first, 'field', 'reel must carry a locator on its opening frame');
   expect(first.offset === 0, 'field', 'opening locator must point to the beginning of this reel');

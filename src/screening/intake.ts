@@ -21,7 +21,7 @@ export interface Received {
 }
 
 export interface SourceIssue {
-  code: 'discarded-spool' | 'retagged-spool' | 'reel-broken' | 'copy-conflict';
+  code: 'discarded-spool' | 'retagged-spool' | 'reel-broken' | 'reel-partial' | 'copy-conflict';
   reason: string;
   spool: string;
   depot?: string;
@@ -29,6 +29,7 @@ export interface SourceIssue {
   entry?: number;
   offset?: number;
   copy?: string;
+  pages?: number;
 }
 
 export interface Intake {
@@ -67,6 +68,11 @@ function admit(spools: Spool[], issues: SourceIssue[]): Received[] {
       if (entry.health === 'broken') {
         issues.push({ code: 'reel-broken', reason: entry.reason, spool: spool.id, depot: spool.depot, lot: spool.lot,
           entry: entry.position, offset: entry.offset });
+      } else if (entry.health === 'partial') {
+        // Surviving pages certify independent frame ranges, but a damaged
+        // page can never be bridged, so the reel cannot back a full opening.
+        issues.push({ code: 'reel-partial', reason: entry.reason, spool: spool.id, depot: spool.depot, lot: spool.lot,
+          entry: entry.position, offset: entry.offset, copy: entry.header.copy, pages: entry.pages.length });
       } else {
         result.push({ reel: entry.reel, source: {
           depot: spool.depot, lot: spool.lot, spool: spool.id,
